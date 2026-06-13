@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>シェルピンスキー三角形 SVG</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  svg { display: block; border-radius: 8px; max-width: 100%; height: auto; background: #0f172a; }
+</style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen">
+<div class="max-w-6xl mx-auto p-4">
+  <header class="mb-4">
+    <h1 class="text-2xl md:text-3xl font-bold">シェルピンスキー三角形 SVG</h1>
+    <p class="text-slate-400 text-sm">中点三角形分割の再帰でフラクタルを生成。深さ 1-10 段。</p>
+  </header>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <div class="lg:col-span-2 bg-slate-800 rounded-lg p-3">
+      <div id="svgWrap">
+        <svg id="svg" viewBox="0 0 800 720" width="800" height="720" aria-label="シェルピンスキー三角形プレビュー"></svg>
+      </div>
+      <div class="text-xs text-slate-400 mt-2 font-mono">
+        深さ: <span id="depthInfo">5</span> / 三角形数: <span id="countInfo">243</span>
+      </div>
+    </div>
+
+    <div class="bg-slate-800 rounded-lg p-4 space-y-4">
+      <div>
+        <label class="block text-sm font-semibold mb-1">再帰深さ <span id="depthVal" class="text-slate-400 text-xs">5</span></label>
+        <input id="depthSlider" type="range" min="1" max="10" value="5" class="w-full">
+      </div>
+
+      <div>
+        <label class="block text-sm font-semibold mb-1">線太さ <span id="strokeVal" class="text-slate-400 text-xs">1.0</span></label>
+        <input id="strokeSlider" type="range" min="0" max="5" step="0.1" value="1" class="w-full">
+      </div>
+
+      <div>
+        <label class="block text-sm font-semibold mb-1">配色 (HSL 色相 3 色)</label>
+        <div class="space-y-1">
+          <div class="flex items-center gap-2">
+            <span class="text-xs w-12">塗り A</span>
+            <input id="hue1" type="range" min="0" max="360" value="200" class="w-full">
+            <span id="hue1Val" class="text-xs font-mono w-10 text-right">200</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs w-12">塗り B</span>
+            <input id="hue2" type="range" min="0" max="360" value="300" class="w-full">
+            <span id="hue2Val" class="text-xs font-mono w-10 text-right">300</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs w-12">線色</span>
+            <input id="hue3" type="range" min="0" max="360" value="60" class="w-full">
+            <span id="hue3Val" class="text-xs font-mono w-10 text-right">60</span>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-sm font-semibold mb-1">モード</label>
+        <div class="grid grid-cols-2 gap-1">
+          <button data-mode="normal" class="modeBtn bg-indigo-600 rounded px-2 py-1 text-sm">通常</button>
+          <button data-mode="invert" class="modeBtn bg-slate-700 hover:bg-indigo-600 rounded px-2 py-1 text-sm">反転</button>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-sm font-semibold mb-1">プリセット</label>
+        <select id="presetSel" class="w-full bg-slate-700 rounded px-2 py-1 text-sm">
+          <option value="">-- 選択 --</option>
+          <option value="0">浅い (深さ3・青)</option>
+          <option value="1">標準 (深さ5・紫)</option>
+          <option value="2">深い (深さ7・暖)</option>
+          <option value="3">最深 (深さ10・モノ)</option>
+          <option value="4">反転 (深さ6・寒)</option>
+          <option value="5">パステル (深さ5・色相3色)</option>
+        </select>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button id="animBtn" class="bg-amber-600 hover:bg-amber-500 rounded px-2 py-2 text-sm">描画アニメ</button>
+        <button id="stopBtn" class="bg-slate-700 hover:bg-slate-600 rounded px-2 py-2 text-sm">停止</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button id="svgBtn" class="bg-emerald-600 hover:bg-emerald-500 rounded px-2 py-2 text-sm">SVG 書出</button>
+        <button id="pngBtn" class="bg-emerald-600 hover:bg-emerald-500 rounded px-2 py-2 text-sm">PNG 書出</button>
+      </div>
+
+      <div class="text-xs text-slate-400 border-t border-slate-700 pt-2">
+        「描画アニメ」で深さ 1→現在値を 500ms 間隔で段階表示します。
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const svg = document.getElementById('svg');
+  const W = 800, H = 720;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  let state = {
+    depth: 5,
+    stroke: 1.0,
+    hue1: 200, hue2: 300, hue3: 60,
+    mode: 'normal',
+    animTimer: null
+  };
+
+  const PRESETS = [
+    { depth: 3, hue1: 220, hue2: 250, hue3: 60, stroke: 1.0, mode: 'normal' },
+    { depth: 5, hue1: 280, hue2: 320, hue3: 60, stroke: 1.0, mode: 'normal' },
+    { depth: 7, hue1: 20,  hue2: 40,  hue3: 0,  stroke: 0.5, mode: 'normal' },
+    { depth: 10, hue1: 0,  hue2: 0,   hue3: 0,  stroke: 0.3, mode: 'normal' },
+    { depth: 6, hue1: 180, hue2: 220, hue3: 60, stroke: 1.0, mode: 'invert' },
+    { depth: 5, hue1: 350, hue2: 50,  hue3: 200,stroke: 1.5, mode: 'normal' }
+  ];
+
+  function triPoints(a, b, c) {
+    return `${a.x},${a.y} ${b.x},${b.y} ${c.x},${c.y}`;
+  }
+
+  function mid(p, q) {
+    return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+  }
+
+  function build(depth) {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    // outer triangle vertices (equilateral)
+    const margin = 30;
+    const side = W - margin * 2;
+    const height = side * Math.sqrt(3) / 2;
+    const yTop = (H - height) / 2 + 10;
+    const yBot = yTop + height;
+    const a = { x: W/2, y: yTop };
+    const b = { x: (W - side)/2, y: yBot };
+    const c = { x: (W + side)/2, y: yBot };
+
+    // background filled triangle in mode normal
+    if (state.mode === 'normal') {
+      // We'll draw filled triangles at the deepest level for each "filled cell"
+      const triangles = [];
+      collectTriangles(a, b, c, depth, triangles);
+      // sort to ensure depth gradient color
+      triangles.forEach((t, i) => {
+        const ratio = i / Math.max(1, triangles.length - 1);
+        const hue = state.hue1 + (state.hue2 - state.hue1) * ratio;
+        const poly = document.createElementNS(SVG_NS, 'polygon');
+        poly.setAttribute('points', triPoints(t[0], t[1], t[2]));
+        poly.setAttribute('fill', `hsl(${(hue%360+360)%360}, 70%, 55%)`);
+        poly.setAttribute('stroke', `hsl(${(state.hue3%360+360)%360}, 80%, 60%)`);
+        poly.setAttribute('stroke-width', state.stroke);
+        svg.appendChild(poly);
+      });
+      document.getElementById('countInfo').textContent = triangles.length;
+    } else {
+      // invert mode: outer triangle filled with hue1, then cut "holes" with mid-triangles at each depth
+      const outer = document.createElementNS(SVG_NS, 'polygon');
+      outer.setAttribute('points', triPoints(a, b, c));
+      outer.setAttribute('fill', `hsl(${(state.hue1%360+360)%360}, 70%, 50%)`);
+      svg.appendChild(outer);
+      const holes = [];
+      collectHoles(a, b, c, depth, holes);
+      holes.forEach((t, i) => {
+        const ratio = i / Math.max(1, holes.length - 1);
+        const hue = state.hue2 + 60 * ratio;
+        const poly = document.createElementNS(SVG_NS, 'polygon');
+        poly.setAttribute('points', triPoints(t[0], t[1], t[2]));
+        poly.setAttribute('fill', `hsl(${(hue%360+360)%360}, 30%, 15%)`);
+        poly.setAttribute('stroke', `hsl(${(state.hue3%360+360)%360}, 80%, 60%)`);
+        poly.setAttribute('stroke-width', state.stroke);
+        svg.appendChild(poly);
+      });
+      document.getElementById('countInfo').textContent = holes.length;
+    }
+  }
+
+  function collectTriangles(a, b, c, depth, out) {
+    if (depth === 0) { out.push([a, b, c]); return; }
+    const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+    collectTriangles(a, ab, ca, depth - 1, out);
+    collectTriangles(ab, b, bc, depth - 1, out);
+    collectTriangles(ca, bc, c, depth - 1, out);
+  }
+
+  function collectHoles(a, b, c, depth, out) {
+    if (depth === 0) return;
+    const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+    out.push([ab, bc, ca]); // central inverted hole
+    collectHoles(a, ab, ca, depth - 1, out);
+    collectHoles(ab, b, bc, depth - 1, out);
+    collectHoles(ca, bc, c, depth - 1, out);
+  }
+
+  function updateInfo() {
+    document.getElementById('depthInfo').textContent = state.depth;
+    document.getElementById('depthVal').textContent = state.depth;
+  }
+
+  function rerender() {
+    updateInfo();
+    build(state.depth);
+  }
+
+  document.getElementById('depthSlider').addEventListener('input', (e) => {
+    state.depth = parseInt(e.target.value);
+    rerender();
+  });
+  document.getElementById('strokeSlider').addEventListener('input', (e) => {
+    state.stroke = parseFloat(e.target.value);
+    document.getElementById('strokeVal').textContent = state.stroke.toFixed(1);
+    rerender();
+  });
+  ['hue1','hue2','hue3'].forEach(id => {
+    document.getElementById(id).addEventListener('input', (e) => {
+      state[id] = parseInt(e.target.value);
+      document.getElementById(id+'Val').textContent = state[id];
+      rerender();
+    });
+  });
+  document.querySelectorAll('.modeBtn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.modeBtn').forEach(b => {
+        b.classList.remove('bg-indigo-600');
+        b.classList.add('bg-slate-700');
+      });
+      btn.classList.add('bg-indigo-600');
+      btn.classList.remove('bg-slate-700');
+      state.mode = btn.dataset.mode;
+      rerender();
+    });
+  });
+
+  document.getElementById('presetSel').addEventListener('change', (e) => {
+    const idx = parseInt(e.target.value);
+    if (isNaN(idx)) return;
+    const p = PRESETS[idx];
+    Object.assign(state, p);
+    document.getElementById('depthSlider').value = state.depth;
+    document.getElementById('strokeSlider').value = state.stroke;
+    document.getElementById('strokeVal').textContent = state.stroke.toFixed(1);
+    ['hue1','hue2','hue3'].forEach(id => {
+      document.getElementById(id).value = state[id];
+      document.getElementById(id+'Val').textContent = state[id];
+    });
+    document.querySelectorAll('.modeBtn').forEach(b => {
+      if (b.dataset.mode === state.mode) {
+        b.classList.add('bg-indigo-600'); b.classList.remove('bg-slate-700');
+      } else {
+        b.classList.remove('bg-indigo-600'); b.classList.add('bg-slate-700');
+      }
+    });
+    rerender();
+  });
+
+  document.getElementById('animBtn').addEventListener('click', () => {
+    if (state.animTimer) { clearInterval(state.animTimer); state.animTimer = null; }
+    const targetDepth = state.depth;
+    let d = 1;
+    build(d);
+    document.getElementById('depthInfo').textContent = d;
+    state.animTimer = setInterval(() => {
+      d++;
+      if (d > targetDepth) {
+        clearInterval(state.animTimer);
+        state.animTimer = null;
+        return;
+      }
+      build(d);
+      document.getElementById('depthInfo').textContent = d;
+    }, 500);
+  });
+
+  document.getElementById('stopBtn').addEventListener('click', () => {
+    if (state.animTimer) { clearInterval(state.animTimer); state.animTimer = null; }
+    rerender();
+  });
+
+  document.getElementById('svgBtn').addEventListener('click', () => {
+    const xml = new XMLSerializer().serializeToString(svg);
+    const blob = new Blob([xml], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.download = 'sierpinski-' + Date.now() + '.svg';
+    a.href = url;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  document.getElementById('pngBtn').addEventListener('click', () => {
+    const xml = new XMLSerializer().serializeToString(svg);
+    const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, W, H);
+      ctx.drawImage(img, 0, 0);
+      const a = document.createElement('a');
+      a.download = 'sierpinski-' + Date.now() + '.png';
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  });
+
+  rerender();
+})();
+</script>
+</body>
+</html>
